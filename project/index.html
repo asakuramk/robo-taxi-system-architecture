@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="ja">
+<head>
+<meta charset="utf-8" />
+<title>自律走行ロボタクシーのシステム・アーキテクチャ</title>
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+JP:wght@300;400;500;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+
+<style>
+  html, body { margin: 0; padding: 0; background: #0a0a0a; }
+  body { font-family: "Noto Sans JP", "Helvetica Neue", Helvetica, Arial, sans-serif; }
+
+  /* Tweaks panel */
+  .tweaks-panel {
+    position: fixed;
+    bottom: 22px;
+    right: 22px;
+    z-index: 2147483600;
+    background: #111;
+    border: 1px solid rgba(242,239,232,0.18);
+    color: #f2efe8;
+    font-family: "JetBrains Mono", ui-monospace, monospace;
+    font-size: 12px;
+    padding: 16px 18px;
+    min-width: 280px;
+    display: none;
+  }
+  .tweaks-panel[data-open] { display: block; }
+  .tweaks-panel h4 {
+    margin: 0 0 12px; font-size: 11px; letter-spacing: 0.14em;
+    text-transform: uppercase; color: rgba(242,239,232,0.55);
+    font-weight: 500;
+  }
+  .tweaks-panel .row { display: flex; flex-direction: column; gap: 8px; }
+  .tweaks-panel label {
+    display: flex; align-items: center; gap: 10px; cursor: pointer;
+    padding: 8px 10px; border: 1px solid rgba(242,239,232,0.1);
+  }
+  .tweaks-panel label.active {
+    border-color: oklch(0.78 0.04 220);
+    color: oklch(0.78 0.04 220);
+  }
+  .tweaks-panel input { accent-color: oklch(0.78 0.04 220); }
+  .tweaks-panel .hint {
+    margin-top: 12px; font-size: 10px; color: rgba(242,239,232,0.4);
+    line-height: 1.5;
+  }
+</style>
+</head>
+<body>
+
+<!-- Tweaks UI -->
+<div class="tweaks-panel" id="tweaks">
+  <h4>Tweaks</h4>
+  <div class="row">
+    <label data-value="topic"><input type="radio" name="titleStyle" value="topic" />トピック見出し（名詞句）</label>
+    <label data-value="action"><input type="radio" name="titleStyle" value="action" />アクション・タイトル</label>
+  </div>
+  <div class="hint">タイトル様式を切替。全スライド即時反映。</div>
+</div>
+
+<!-- Speaker notes -->
+<script type="application/json" id="speaker-notes">
+[
+  "本日は札幌医療情報学会の技術セッションにお招きいただきありがとうございます。テーマは自律走行ロボタクシー、いわゆる無人配車車両のシステム・アーキテクチャです。特定の製品や企業の設計ではなく、学術的にまとめた一般論としてお話しします。所要時間はおよそ十分、全十二枚の構成です。図表や数値の多くは例示であることを先にお断りしておきます。",
+
+  "本発表は大きく十節で構成します。まず課題設定としてSAEレベル4の定義と運用設計領域を整理し、続いて全体の五層アーキテクチャを示します。その後、知覚、位置推定、計画と制御、車両プラットフォーム、遠隔運用、安全論証、そして残された研究課題という順に、下位モジュールから運用論までを扱います。関連する医療情報学の論点は結論で接続します。",
+
+  "まず課題設定です。本発表が対象とするのはSAEレベル4、すなわち限定領域における完全無人運行です。ここで中心となる概念が運用設計領域、ODDです。地理・時間・気象・速度といった境界条件を明示し、その内側でのみ運行を許容します。もうひとつの鍵が長尾事象、すなわち頻度は稀だが安全上重大なケースで、設計と検証の両方を駆動する要因です。",
+
+  "アーキテクチャ全体は五層で構成します。下から車両層、知覚層、世界モデル、計画層、運用層です。本日の前半ではこの上下方向を辿る形で各層を見ていきます。中央に配置した世界モデルが、物体追跡・予測・地図照合を担い、知覚と計画をつなぐ役割を果たします。層の境界を明示することは、障害の影響伝播を限定するための工学的工夫でもあります。",
+
+  "知覚スタックを見ていきます。異種センサーを時刻同期のもとで融合することで、単一モダリティの故障に対する頑健性を確保します。LiDARは距離精度に強く悪天候に弱い、カメラは分類に強いが照度依存、レーダーは全天候性があるが分解能で劣る。これらを補完的に使い、早期融合と遅延融合のハイブリッドで構成します。右図はその概念を示しています。",
+
+  "位置推定はおおむね三段階です。GNSSと慣性計測で粗位置と姿勢を高周期に得て、LiDAR点群の事前マップとICP照合することで横方向誤差を十センチ程度まで抑え込みます。さらにHDマップの車線・標識・信号といった意味要素を対応付け、レーン単位の位置決めに到達します。都市キャニオンでのマルチパスや積雪による被覆変化が実用上の難所です。",
+
+  "計画と制御は階層分解で設計します。ミッションプランナは経路全体を百分の一秒スケールで更新し、行動プランナは合流や譲合といった離散判断を十ヘルツで、モーションプランナは軌道サンプリングを二十ヘルツで、MPC制御は百ヘルツで連続制御を担います。周期性、判断性、俊敏性を別の層に分離することで、厳しい実時間制約を保ちつつ複雑な判断を可能にします。",
+
+  "車両プラットフォーム側では、主要系すべてに冗長構成を要求します。制動、操舵、電源、演算ユニット、通信、いずれも一次系と独立した二次系を持ち、ISO二六二六二のASIL-Dに準拠する設計例です。特に演算ユニットはロックステップ構成で診断被覆を担保します。ここはSOTIFとあわせて、機能安全と意図機能安全の双方を設計要件に組み込むべき領域です。",
+
+  "遠隔運用は無人運行の現実的な前提条件です。設計原則は三つ。関与レベルを段階化して助言から経路承認、そして低速の遠隔操作へと連続的に設計すること。通信遅延や断絶に対してローカル・フォールバックで最小危険状態へ遷移させること。そしてオペレーター一人が複数車両を担当する一対Nの構造を前提とし、例外時に集中できるようにすることです。",
+
+  "安全論証は三層のカバレッジで構築します。シミュレーションで百万オーダーのシナリオを合成データも含めて探索し、クローズドコースで千オーダーの再現試験を行い、実路走行で千万キロオーダーの累積走行距離を段階的に積み上げます。ここに示す数値は例示ですが、いずれもODD境界の内側での一貫した論証を前提としている点が重要です。",
+
+  "残された課題は四つに整理します。第一に、長尾事象への被覆を統計的にどう形式化するか。第二に、ODDを都市間・気候帯間に拡張する際の転移をどう担保するか。第三に、学習ベースの構成要素の説明責任と監査可能性。そして第四に、利用者・歩行者・運用者のあいだの期待を整合させる社会受容と事故責任の設計です。いずれも技術単独では閉じません。",
+
+  "結論です。ロボタクシーは単一の技術ではなく、知覚・計画・車両・運用・V&Vを統合したシステム工学の産物だというのが本日の要旨です。ここで用いた分散センサー統合、遠隔支援、シナリオベース安全論証という方法論は、医療情報学における遠隔モニタリングや臨床意思決定支援の設計とも相互参照可能と考えます。ご清聴ありがとうございました。"
+]
+</script>
+
+<deck-stage width="1920" height="1080">
+  <section data-label="Title"><div id="s1"></div></section>
+  <section data-label="Agenda"><div id="s2"></div></section>
+  <section data-label="Problem"><div id="s3"></div></section>
+  <section data-label="System Overview"><div id="s4"></div></section>
+  <section data-label="Perception"><div id="s5"></div></section>
+  <section data-label="Localization"><div id="s6"></div></section>
+  <section data-label="Planning"><div id="s7"></div></section>
+  <section data-label="Redundancy"><div id="s8"></div></section>
+  <section data-label="Remote"><div id="s9"></div></section>
+  <section data-label="Safety"><div id="s10"></div></section>
+  <section data-label="Open Problems"><div id="s11"></div></section>
+  <section data-label="Conclusion"><div id="s12"></div></section>
+</deck-stage>
+
+<script src="deck-stage.js"></script>
+
+<script src="https://unpkg.com/react@18.3.1/umd/react.development.js" integrity="sha384-hD6/rw4ppMLGNu3tX5cjIb+uRZ7UkRJ6BPkLpg4hAu/6onKUg4lLsHAs9EBPT82L" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/react-dom@18.3.1/umd/react-dom.development.js" integrity="sha384-u6aeetuaXnQ38mYT8rp6sbXaQe3NL9t+IBXmnYxwkUI2Hw4bsp2Wvmx4yRQF1uAm" crossorigin="anonymous"></script>
+<script src="https://unpkg.com/@babel/standalone@7.29.0/babel.min.js" integrity="sha384-m08KidiNqLdpJqLq95G/LEi8Qvjl/xUYll3QILypMoQ65QorJ9Lvtp2RXYGBFj1y" crossorigin="anonymous"></script>
+
+<script type="text/babel" src="slides.jsx"></script>
+
+<script type="text/babel">
+(() => {
+  // Tweaks default
+  const DEFAULTS = /*EDITMODE-BEGIN*/{
+    "titleStyle": "topic"
+  }/*EDITMODE-END*/;
+
+  let currentTitleStyle = DEFAULTS.titleStyle;
+
+  const slideComponents = [
+    SlideTitle, SlideAgenda, SlideProblem, SlideSystemOverview,
+    SlidePerception, SlideLocalization, SlidePlanning, SlideRedundancy,
+    SlideRemote, SlideSafety, SlideOpen, SlideConclusion,
+  ];
+
+  function renderAll() {
+    const titleSet = TITLE_SETS[currentTitleStyle] || TITLE_SETS.topic;
+    slideComponents.forEach((Comp, i) => {
+      const el = document.getElementById('s' + (i + 1));
+      if (!el) return;
+      if (!el._root) el._root = ReactDOM.createRoot(el);
+      el._root.render(<Comp titleSet={titleSet} />);
+    });
+  }
+  renderAll();
+
+  // ── Tweaks protocol ───────────────────────────────────────────
+  const panel = document.getElementById('tweaks');
+  const radios = panel.querySelectorAll('input[name="titleStyle"]');
+
+  function syncRadios() {
+    radios.forEach(r => {
+      r.checked = (r.value === currentTitleStyle);
+      r.closest('label').classList.toggle('active', r.checked);
+    });
+  }
+  syncRadios();
+
+  radios.forEach(r => {
+    r.addEventListener('change', () => {
+      currentTitleStyle = r.value;
+      syncRadios();
+      renderAll();
+      try {
+        window.parent.postMessage({
+          type: '__edit_mode_set_keys',
+          edits: { titleStyle: currentTitleStyle },
+        }, '*');
+      } catch (e) {}
+    });
+  });
+
+  // Listener FIRST, then announce availability.
+  window.addEventListener('message', (e) => {
+    const d = e.data || {};
+    if (d.type === '__activate_edit_mode') panel.setAttribute('data-open', '');
+    else if (d.type === '__deactivate_edit_mode') panel.removeAttribute('data-open');
+  });
+
+  try {
+    window.parent.postMessage({ type: '__edit_mode_available' }, '*');
+  } catch (e) {}
+
+  // speaker-notes postMessage on init (deck-stage also broadcasts on nav)
+  try { window.postMessage({ slideIndexChanged: 0 }, '*'); } catch (e) {}
+})();
+</script>
+</body>
+</html>
